@@ -101,8 +101,8 @@ export default async function ArticlePage({
 
           <header className="mb-10">
             {/* Top Ribbon & Share Bar - NYT Style */}
-            <div className="flex items-center justify-between border-y border-black/10 py-3 mb-8">
-              <nav className="flex items-center gap-3 text-[10px] font-sans font-bold uppercase tracking-widest">
+            <div className="flex items-center justify-between gap-3 border-y border-black/10 py-3 mb-8">
+              <nav className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-sans font-bold uppercase tracking-widest">
                 <Link
                   href={`/category/${toSlug(storyTypeLabel)}`}
                   className="text-brand hover:underline underline-offset-4"
@@ -117,10 +117,10 @@ export default async function ArticlePage({
                   {story.category}
                 </Link>
               </nav>
-              <div className="flex items-center gap-4">
+              <div className="flex shrink-0 items-center gap-3 sm:gap-4">
                 <time
                   dateTime={story.publishedAt}
-                  className="hidden sm:block text-[10px] font-sans font-medium uppercase tracking-wider text-ink/40"
+                  className="whitespace-nowrap text-[10px] font-sans font-medium uppercase tracking-wider text-ink/40"
                 >
                   {formatDate(story.publishedAt)}
                 </time>
