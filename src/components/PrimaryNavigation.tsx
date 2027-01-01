@@ -12,14 +12,18 @@ const SECTIONS = [
 ];
 
 // The desktop ribbon's top-level sections, in editorial order. Their
-// subsections (WordPress child categories) open in a dropdown.
+// subsections (WordPress child categories) open in a dropdown. A section only
+// shows once it has posts; labels come from WordPress. Interview stays until
+// its posts are moved into the new sections.
 const RIBBON = [
   { slug: "news", label: "News" },
-  { slug: "opinion", label: "Opinion" },
-  { slug: "editorials", label: "Editorials" },
+  { slug: "opinion", label: "Opinions" },
+  { slug: "daily-akokite-lite", label: "Daily Akokite Lite" },
+  { slug: "arts", label: "Arts" },
   { slug: "interview", label: "Interview" },
-  { slug: "poem", label: "Poems" },
 ];
+// Shown when WordPress can't be reached.
+const FALLBACK_RIBBON = RIBBON.slice(0, 2);
 
 export default function PrimaryNavigation({
   sections = [],
@@ -51,13 +55,23 @@ export default function PrimaryNavigation({
     };
   }, [open]);
 
-  const childrenOf = (slug: string) =>
-    sections.find((s) => s.slug === slug)?.children ?? [];
-  const ribbon = RIBBON.map((r) => ({ ...r, children: childrenOf(r.slug) }));
+  const ribbon =
+    sections.length > 0
+      ? RIBBON.flatMap((r) => {
+          const s = sections.find((x) => x.slug === r.slug);
+          return s ? [{ slug: r.slug, label: s.name, children: s.children }] : [];
+        })
+      : FALLBACK_RIBBON.map((r) => ({ ...r, children: [] as Subsection[] }));
   // Drawer: every section with posts, or the ribbon if WordPress is unreachable.
+  // The ribbon's sections come first, in editorial order, then the rest by
+  // post count (sections arrive sorted by count).
+  const rank = (slug: string) => {
+    const i = RIBBON.findIndex((r) => r.slug === slug);
+    return i === -1 ? RIBBON.length : i;
+  };
   const drawer: (Subsection & { children: Subsection[] })[] =
     sections.length > 0
-      ? sections
+      ? [...sections].sort((a, b) => rank(a.slug) - rank(b.slug))
       : ribbon.map((r) => ({ name: r.label, slug: r.slug, children: [] }));
 
   return (
