@@ -1,3 +1,5 @@
+import { connection } from "next/server";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
 import type { WPPost, WPPage, Story, PageContent, WPAuthor, Author } from "@/types/wp";
 
 const WP_API_URL = "https://unilagnews.com/wp-json/wp/v2";
@@ -21,10 +23,27 @@ function withTimeout<T>(promise: Promise<T>, endpoint: string): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-// The WP host intermittently refuses bursts (508 Resource Limit), so retry
-// throttling/server errors before letting the render fail. `revalidate` is the
-// Data Cache lifetime in seconds, shared by every route requesting the same URL.
+// `revalidate` is the Data Cache lifetime in seconds, shared by every route
+// requesting the same URL.
 async function fetchWP<T>(endpoint: string, revalidate = 300): Promise<T> {
+  try {
+    return await requestWP<T>(endpoint, revalidate);
+  } catch (err) {
+    // The WP firewall sometimes blocks the build server's burst of requests.
+    // During `next build`, don't let one refused request fail the whole deploy:
+    // connection() stops prerendering this page, and Next renders it on its
+    // first request instead. At request time the error is thrown as usual.
+    if (process.env.NEXT_PHASE === PHASE_PRODUCTION_BUILD) {
+      console.warn(`[build] ${String(err)}: this page will render on request instead`);
+      await connection();
+    }
+    throw err;
+  }
+}
+
+// The WP host intermittently refuses bursts (508 Resource Limit, 403), so retry
+// throttling/server errors before giving up.
+async function requestWP<T>(endpoint: string, revalidate: number): Promise<T> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt - 1]));
