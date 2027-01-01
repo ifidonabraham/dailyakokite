@@ -1,16 +1,9 @@
 import Masthead from "./Masthead";
 import PrimaryNavigation from "./PrimaryNavigation";
-import { getAllCategories } from "@/lib/data";
-
-// "uncategorized" is relabelled "News" in WP and would duplicate the real News.
-const HIDDEN_CATEGORIES = new Set(["uncategorized", "about-us"]);
+import { getSectionTree } from "@/lib/data";
 
 export default async function Header() {
-  const all = await getAllCategories().catch(() => []);
-  const categories = all
-    .filter((c) => c.count > 0 && !HIDDEN_CATEGORIES.has(c.slug))
-    .sort((a, b) => b.count - a.count)
-    .map(({ name, slug }) => ({ name, slug }));
+  const sections = await getSectionTree().catch(() => []);
 
   return (
     <header className="bg-white" role="banner">
@@ -18,7 +11,7 @@ export default async function Header() {
         Skip to main content
       </a>
       <Masthead />
-      <PrimaryNavigation categories={categories} />
+      <PrimaryNavigation sections={sections} />
     </header>
   );
 }

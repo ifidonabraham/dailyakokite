@@ -2,6 +2,7 @@ import Link from "next/link";
 import {
   getStoriesByCategory,
   getAllCategories,
+  getSectionTree,
   formatDate,
   toSlug,
 } from "@/lib/data";
@@ -35,22 +36,31 @@ export default async function CategoryPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const [stories, cats] = await Promise.all([
+  const [stories, cats, tree] = await Promise.all([
     getStoriesByCategory(slug, 40),
     getAllCategories(),
+    getSectionTree().catch(() => []),
   ]);
 
-  const displayName = cats.find((c) => c.slug === slug)?.name ?? titleCase(slug);
+  const cat = cats.find((c) => c.slug === slug);
+  const displayName = cat?.name ?? titleCase(slug);
+
+  // A subsection page links back to its section and shows its sibling
+  // subsections; a section page shows its own subsections.
+  const parent = cat && cat.parent ? cats.find((c) => c.id === cat.parent) : undefined;
+  const section = parent ?? cat;
+  const subsections = section ? (tree.find((t) => t.slug === section.slug)?.children ?? []) : [];
+  const hasStrip = !!section && subsections.length > 0;
 
   return (
     <main id="main">
       {/* Semafor-style centered masthead */}
       <div className="site-container pt-10 md:pt-14 flex flex-col items-center text-center">
         <Link
-          href="/"
+          href={parent ? `/category/${parent.slug}` : "/"}
           className="text-[10px] font-sans font-bold uppercase tracking-[0.2em] text-ink/45 hover:text-brand mb-6 transition-colors"
         >
-          ← Home
+          ← {parent ? parent.name : "Home"}
         </Link>
         <h1 className="font-display text-5xl md:text-7xl font-bold leading-none tracking-tight">
           {displayName}
@@ -60,7 +70,16 @@ export default async function CategoryPage({
         </p>
       </div>
 
-      <div className="site-container mt-8 md:mt-10">
+      {hasStrip && (
+        <SubsectionStrip
+          section={{ name: section!.name, slug: section!.slug }}
+          items={subsections}
+          current={slug}
+        />
+      )}
+
+      {/* With a subsection strip, the strip sits directly on this rule. */}
+      <div className={`site-container ${hasStrip ? "" : "mt-8 md:mt-10"}`}>
         <div className="border-t border-black" />
       </div>
 
@@ -78,6 +97,45 @@ export default async function CategoryPage({
         )}
       </section>
     </main>
+  );
+}
+
+// NYT/Guardian-style subsection row under the section title. Scrolls sideways
+// on phones; the current page is underlined.
+function SubsectionStrip({
+  section,
+  items,
+  current,
+}: {
+  section: { name: string; slug: string };
+  items: { name: string; slug: string }[];
+  current: string;
+}) {
+  const links = [{ name: `All ${section.name}`, slug: section.slug }, ...items];
+  return (
+    // pt-*, not mt-*: .site-container's `margin: 0 auto` overrides margins.
+    <nav aria-label={`${section.name} subsections`} className="site-container pt-8 md:pt-10">
+      <ul className="flex md:justify-center gap-5 md:gap-7 overflow-x-auto no-scrollbar border-t border-black/10">
+        {links.map((l) => {
+          const active = l.slug === current;
+          return (
+            <li key={l.slug} className="shrink-0">
+              <Link
+                href={`/category/${l.slug}`}
+                aria-current={active ? "page" : undefined}
+                className={`block py-3 text-[10px] font-sans font-bold uppercase tracking-[0.14em] whitespace-nowrap border-b-2 transition-colors ${
+                  active
+                    ? "border-black text-ink"
+                    : "border-transparent text-ink/55 hover:text-brand"
+                }`}
+              >
+                {l.name}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
   );
 }
 

@@ -83,10 +83,10 @@ export async function getRawPageBySlug(slug: string): Promise<WPPage | null> {
   return res.length > 0 ? res[0] : null;
 }
 
-export async function getRawCategories(): Promise<
-  { id: number; name: string; slug: string; count: number }[]
-> {
-  const cats = await fetchWP<{ id: number; name: string; slug: string; count: number }[]>(
+export type WPCategory = { id: number; name: string; slug: string; count: number; parent: number };
+
+export async function getRawCategories(): Promise<WPCategory[]> {
+  const cats = await fetchWP<WPCategory[]>(
     "/categories?per_page=100",
     3600
   );
@@ -253,10 +253,45 @@ export async function getPageContent(
   return page ? normalizePage(page) : null;
 }
 
-export async function getAllCategories(): Promise<
-  { id: number; name: string; slug: string; count: number }[]
-> {
+export async function getAllCategories(): Promise<WPCategory[]> {
   return getRawCategories();
+}
+
+// --- Sections (parent categories) and their subsections ---
+
+export type Subsection = { name: string; slug: string };
+export type Section = Subsection & { count: number; children: Subsection[] };
+
+// "uncategorized" is relabelled "News" in WP and would duplicate the real News.
+const HIDDEN_CATEGORY_SLUGS = new Set(["uncategorized", "about-us"]);
+
+// The editors' running order for subsections; anything else follows by post count.
+const SUBSECTION_ORDER = [
+  "unilag", "ulsu-watch", "education", "opportunities", "community-news",
+  "nigeria", "world", "business-economy", "sport", "sports",
+  "science-technology", "health", "entertainment", "this-week-in-photos",
+  "data-stories",
+];
+
+function subsectionRank(slug: string): number {
+  const i = SUBSECTION_ORDER.indexOf(slug);
+  return i === -1 ? SUBSECTION_ORDER.length : i;
+}
+
+// Top-level categories, each with its subcategories. Empty categories are left
+// out (no dead links), so a new subsection appears once a post is filed in it.
+export async function getSectionTree(): Promise<Section[]> {
+  const cats = (await getRawCategories()).filter((c) => !HIDDEN_CATEGORY_SLUGS.has(c.slug));
+  const childrenOf = (id: number) =>
+    cats
+      .filter((c) => c.parent === id && c.count > 0)
+      .sort((a, b) => subsectionRank(a.slug) - subsectionRank(b.slug) || b.count - a.count)
+      .map(({ name, slug }) => ({ name, slug }));
+  return cats
+    .filter((c) => c.parent === 0)
+    .map((c) => ({ name: c.name, slug: c.slug, count: c.count, children: childrenOf(c.id) }))
+    .filter((s) => s.count > 0 || s.children.length > 0)
+    .sort((a, b) => b.count - a.count);
 }
 
 // --- Authors ---

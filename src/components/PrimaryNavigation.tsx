@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import type { Section, Subsection } from "@/lib/data";
 
 const SECTIONS = [
   { href: "/", label: "Home" },
@@ -10,22 +11,20 @@ const SECTIONS = [
   { href: "/contact", label: "Contact" },
 ];
 
-const CATEGORY_LINKS = [
-  { href: "/category/news", label: "News" },
-  { href: "/category/opinion", label: "Opinion" },
-  { href: "/category/editorials", label: "Editorials" },
-  { href: "/category/interview", label: "Interview" },
-  { href: "/category/ulsu-watch", label: "ULSU Watch" },
-  { href: "/category/feature", label: "Feature" },
-  { href: "/category/sport", label: "Sport" },
-  { href: "/category/poem", label: "Poems" },
-  { href: "/category/entertainment", label: "Entertainment" },
+// The desktop ribbon's top-level sections, in editorial order. Their
+// subsections (WordPress child categories) open in a dropdown.
+const RIBBON = [
+  { slug: "news", label: "News" },
+  { slug: "opinion", label: "Opinion" },
+  { slug: "editorials", label: "Editorials" },
+  { slug: "interview", label: "Interview" },
+  { slug: "poem", label: "Poems" },
 ];
 
 export default function PrimaryNavigation({
-  categories = [],
+  sections = [],
 }: {
-  categories?: { name: string; slug: string }[];
+  sections?: Section[];
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -52,13 +51,14 @@ export default function PrimaryNavigation({
     };
   }, [open]);
 
-  const allSections =
-    categories.length > 0
-      ? categories.map((c) => ({
-          href: `/category/${c.slug}`,
-          label: c.name,
-        }))
-      : CATEGORY_LINKS;
+  const childrenOf = (slug: string) =>
+    sections.find((s) => s.slug === slug)?.children ?? [];
+  const ribbon = RIBBON.map((r) => ({ ...r, children: childrenOf(r.slug) }));
+  // Drawer: every section with posts, or the ribbon if WordPress is unreachable.
+  const drawer: (Subsection & { children: Subsection[] })[] =
+    sections.length > 0
+      ? sections
+      : ribbon.map((r) => ({ name: r.label, slug: r.slug, children: [] }));
 
   return (
     <nav className="border-b border-black" aria-label="Primary">
@@ -114,19 +114,35 @@ export default function PrimaryNavigation({
           </div>
         </div>
 
-        {/* Category ribbon: tablet/desktop only; phones use the Sections drawer */}
-        <div className="hidden md:block border-t border-black/10 overflow-x-auto no-scrollbar py-2">
-          <div className="flex items-center gap-6 w-max mx-auto">
-            {CATEGORY_LINKS.map((c) => (
-              <Link
-                key={c.href}
-                href={c.href}
-                className="text-[9px] font-sans font-bold uppercase tracking-[0.14em] text-ink/60 hover:text-brand whitespace-nowrap transition-colors"
-              >
-                {c.label}
-              </Link>
+        {/* Category ribbon: tablet/desktop only; phones use the Sections drawer.
+            No overflow clipping here, or the dropdowns would be cut off. */}
+        <div className="hidden md:block border-t border-black/10 py-2">
+          <ul className="flex items-center justify-center gap-6">
+            {ribbon.map((r) => (
+              <li key={r.slug} className="relative group">
+                <Link
+                  href={`/category/${r.slug}`}
+                  className="flex items-center gap-1 text-[9px] font-sans font-bold uppercase tracking-[0.14em] text-ink/60 hover:text-brand group-hover:text-brand whitespace-nowrap transition-colors"
+                >
+                  {r.label}
+                  {r.children.length > 0 && (
+                    <svg
+                      width="7"
+                      height="7"
+                      viewBox="0 0 10 10"
+                      aria-hidden="true"
+                      className="transition-transform group-hover:rotate-180 group-focus-within:rotate-180"
+                    >
+                      <path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+                    </svg>
+                  )}
+                </Link>
+                {r.children.length > 0 && (
+                  <SubsectionPanel label={r.label} slug={r.slug} items={r.children} />
+                )}
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
 
         {/* Drawer: all sections (right-slide, holds every category with posts) */}
@@ -194,18 +210,33 @@ export default function PrimaryNavigation({
               </ul>
 
               <p className="text-[10px] font-sans font-bold uppercase tracking-[0.2em] text-ink/40 mt-5 mb-3">
-                {allSections.length} Sections
+                {drawer.length} Sections
               </p>
-              <ul className="flex flex-col gap-1">
-                {allSections.map((s) => (
-                  <li key={s.href} className="border-b border-black/5 last:border-0">
+              <ul className="flex flex-col">
+                {drawer.map((s) => (
+                  <li key={s.slug} className="border-b border-black/5 last:border-0 py-3">
                     <Link
-                      href={s.href}
-                      className="block py-3 font-display text-xl font-bold leading-tight hover:text-brand transition-colors"
+                      href={`/category/${s.slug}`}
+                      className="block font-display text-xl font-bold leading-tight hover:text-brand transition-colors"
                       onClick={() => setOpen(false)}
                     >
-                      {s.label}
+                      {s.name}
                     </Link>
+                    {s.children.length > 0 && (
+                      <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5" aria-label={`${s.name} subsections`}>
+                        {s.children.map((c) => (
+                          <li key={c.slug}>
+                            <Link
+                              href={`/category/${c.slug}`}
+                              className="font-sans text-[13px] text-ink/65 hover:text-brand transition-colors"
+                              onClick={() => setOpen(false)}
+                            >
+                              {c.name}
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -213,7 +244,7 @@ export default function PrimaryNavigation({
 
             <div className="border-t border-black/10 px-6 py-4 shrink-0">
               <p className="text-[10px] font-sans uppercase tracking-[0.16em] text-ink/40">
-                {allSections.length} sections total
+                {drawer.length} sections total
               </p>
               <form action="/search" method="get" className="flex items-center gap-2 mt-3">
                 <label htmlFor="drawer-q" className="sr-only">
@@ -238,5 +269,50 @@ export default function PrimaryNavigation({
         </div>
       </div>
     </nav>
+  );
+}
+
+// NYT-style dropdown under a ribbon section: opens on hover, and on keyboard
+// focus (focus-within), so Tab reaches every subsection link.
+function SubsectionPanel({
+  label,
+  slug,
+  items,
+}: {
+  label: string;
+  slug: string;
+  items: Subsection[];
+}) {
+  const wide = items.length > 8;
+  return (
+    <div className="absolute left-1/2 -translate-x-1/2 top-full pt-2 z-40 hidden group-hover:block group-focus-within:block">
+      <div
+        className={`bg-white border border-black shadow-[0_10px_30px_rgba(0,0,0,0.12)] px-6 pt-4 pb-5 ${
+          wide ? "w-[600px]" : "w-[420px]"
+        }`}
+      >
+        <p className="text-[9px] font-sans font-bold uppercase tracking-[0.2em] text-ink/40 pb-2 mb-1 border-b border-black">
+          {label}
+        </p>
+        <ul className={`grid gap-x-8 ${wide ? "grid-cols-3" : "grid-cols-2"}`}>
+          {items.map((c) => (
+            <li key={c.slug} className="border-b border-black/5">
+              <Link
+                href={`/category/${c.slug}`}
+                className="block py-2 font-sans text-[13px] font-medium text-ink hover:text-brand transition-colors"
+              >
+                {c.name}
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <Link
+          href={`/category/${slug}`}
+          className="inline-block mt-3 text-[9px] font-sans font-bold uppercase tracking-[0.16em] text-ink hover:text-brand transition-colors"
+        >
+          All {label} →
+        </Link>
+      </div>
+    </div>
   );
 }
