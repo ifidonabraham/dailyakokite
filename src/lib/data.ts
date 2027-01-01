@@ -67,7 +67,12 @@ export async function getRawPageBySlug(slug: string): Promise<WPPage | null> {
 export async function getRawCategories(): Promise<
   { id: number; name: string; slug: string; count: number }[]
 > {
-  return fetchWP("/categories?per_page=100", 3600);
+  const cats = await fetchWP<{ id: number; name: string; slug: string; count: number }[]>(
+    "/categories?per_page=100",
+    3600
+  );
+  // WordPress stores "&" in term names as "&amp;" ("Business &amp; Economy").
+  return cats.map((c) => ({ ...c, name: decodeEntities(c.name) }));
 }
 
 export async function getAuthorsRaw(): Promise<WPAuthor[]> {
