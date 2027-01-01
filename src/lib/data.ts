@@ -106,47 +106,56 @@ export async function getAuthorBySlugRaw(
 
 // --- Normalized story contract (frontend content contract, CMS-agnostic) ---
 
-const CATEGORY_NAMES: Record<number, string> = {
-  1: "News",
-  3: "General",
-  4: "News",
-  5: "Editorials",
-  6: "Opinion",
-  7: "Interview",
-  8: "ULSU Watch",
-  18: "News Alert",
-  19: "Poem",
-  24: "Story",
-  25: "Press Release",
-  34: "Book Recommendation",
-  36: "Feature",
-  40: "Entertainment",
-  41: "Article",
-  42: "Movie",
-  43: "Essay",
-  44: "Social Commentary",
-  45: "Social Commentary/Advocacy",
-  46: "Opinion Article",
-  47: "Short Story",
-  48: "Neque",
-  53: "Sport",
-  54: "Feature",
-  55: "Drama",
+// Category names and slugs come from WordPress (getRawCategories, cached an
+// hour), so new or renamed categories show up without a code change. These
+// names are only a fallback for when the category list can't be fetched.
+const FALLBACK_CATEGORY_NAMES: Record<number, string> = {
+  1: "News", 3: "General", 4: "News", 5: "Editorials", 6: "Opinion",
+  7: "Interview", 8: "ULSU Watch", 19: "Poem", 25: "Press Release",
+  36: "Feature", 40: "Entertainment", 53: "Sport", 54: "Feature",
 };
 
-export function storyTypeFor(post: WPPost): Story["storyType"] {
-  const cats = (post.categories || []).map((c) => CATEGORY_NAMES[c]);
-  if (cats.includes("Press Release")) return "press-release";
-  if (cats.includes("Opinion") || cats.includes("Opinion Article"))
-    return "opinion";
-  if (cats.includes("Interview")) return "interview";
-  if (cats.includes("Feature")) return "feature";
+type CategoryInfo = { name: string; slug: string; parent: number };
+type CategoryLookup = Map<number, CategoryInfo>;
+
+function toLookup(cats: WPCategory[]): CategoryLookup {
+  return new Map(cats.map((c) => [c.id, { name: c.name, slug: c.slug, parent: c.parent }]));
+}
+
+function categoryInfo(id: number, lookup: CategoryLookup): CategoryInfo {
+  const known = lookup.get(id);
+  if (known) return known;
+  const name = FALLBACK_CATEGORY_NAMES[id] ?? "News";
+  return { name, slug: toSlug(name), parent: 0 };
+}
+
+// Returns a post -> Story function that labels stories with WordPress's own
+// category names.
+async function storyNormalizer(): Promise<(post: WPPost) => Story> {
+  const lookup = toLookup(await getRawCategories().catch(() => []));
+  return (post) => normalizeStory(post, lookup);
+}
+
+// By slug, not name, so renaming a category can't change a story's type.
+const STORY_TYPE_SLUGS: [Story["storyType"], string[]][] = [
+  ["press-release", ["press-release"]],
+  ["opinion", ["opinion", "opinion-article"]],
+  ["interview", ["interview"]],
+  ["feature", ["feature", "feature-2"]],
+];
+
+export function storyTypeFor(slugs: string[]): Story["storyType"] {
+  for (const [type, match] of STORY_TYPE_SLUGS) {
+    if (slugs.some((s) => match.includes(s))) return type;
+  }
   return "news";
 }
 
-export function normalizeStory(post: WPPost): Story {
-  const cats = (post.categories || []).map((c) => CATEGORY_NAMES[c] || String(c));
-  const primary = cats[0] || "News";
+export function normalizeStory(post: WPPost, lookup: CategoryLookup = new Map()): Story {
+  const infos = (post.categories || []).map((id) => categoryInfo(id, lookup));
+  // The label is the most specific category: a subsection (e.g. "ULSU Watch")
+  // wins over a top-level one (e.g. "General").
+  const primary = infos.find((c) => c.parent !== 0) ?? infos[0] ?? { name: "News", slug: "news", parent: 0 };
   const image = post.featured_image_urls?.full?.[0] || null;
   const byline = extractByline(post.content.rendered);
   const title = decodeEntities(post.title.rendered);
@@ -166,9 +175,10 @@ export function normalizeStory(post: WPPost): Story {
     title,
     excerpt: cleanExcerpt(post.excerpt.rendered, byline),
     body: featuredImage ? removeLeadImage(body, featuredImage) : body,
-    storyType: storyTypeFor(post),
-    category: primary,
-    categories: cats,
+    storyType: storyTypeFor(infos.map((c) => c.slug)),
+    category: primary.name,
+    categorySlug: primary.slug,
+    categories: infos.map((c) => c.name),
     author: post.author_info?.display_name || "Daily Akokite",
     authorId: post.author_info?.id || 0,
     authorSlug: authorSlugFromLink(post.author_info?.author_link || ""),
@@ -200,8 +210,11 @@ export function normalizePage(page: WPPage): PageContent {
 const LATEST_POOL = 60;
 
 export async function getLatestStories(limit = 12): Promise<Story[]> {
-  const posts = await getRawPosts(Math.max(limit, LATEST_POOL));
-  return posts.slice(0, limit).map(normalizeStory);
+  const [posts, toStory] = await Promise.all([
+    getRawPosts(Math.max(limit, LATEST_POOL)),
+    storyNormalizer(),
+  ]);
+  return posts.slice(0, limit).map(toStory);
 }
 
 export async function getCategoriesWithStories(): Promise<
@@ -211,7 +224,8 @@ export async function getCategoriesWithStories(): Promise<
     getRawCategories(),
     getRawPosts(100),
   ]);
-  const normalized = posts.map(normalizeStory);
+  const lookup = toLookup(cats);
+  const normalized = posts.map((p) => normalizeStory(p, lookup));
   return cats
     .map((c) => ({
       id: c.id,
@@ -225,8 +239,8 @@ export async function getCategoriesWithStories(): Promise<
 }
 
 export async function getStoryBySlug(slug: string): Promise<Story | null> {
-  const post = await getRawPostBySlug(slug);
-  return post ? normalizeStory(post) : null;
+  const [post, toStory] = await Promise.all([getRawPostBySlug(slug), storyNormalizer()]);
+  return post ? toStory(post) : null;
 }
 
 export async function getStoriesByCategory(
@@ -239,11 +253,14 @@ export async function getStoriesByCategory(
   const cats = await getRawCategories();
   const cat = cats.find((c) => c.slug === slug);
   if (!cat) return [];
+  // include_children: a section page (e.g. News) also lists its subsections'
+  // posts (UNILAG, Sports...), so filing a story in a subsection is enough.
   const posts = await fetchWP<WPPost[]>(
-    `/posts?_fields=${POST_FIELDS}&categories=${cat.id}&per_page=${limit}`,
+    `/posts?_fields=${POST_FIELDS}&categories%5Bterms%5D=${cat.id}&categories%5Binclude_children%5D=true&per_page=${limit}`,
     60
   );
-  return posts.map(normalizeStory);
+  const lookup = toLookup(cats);
+  return posts.map((p) => normalizeStory(p, lookup));
 }
 
 export async function getPageContent(
@@ -321,7 +338,7 @@ export async function getStoriesByAuthor(
   authorSlug: string,
   limit = 20
 ): Promise<Story[]> {
-  const posts = await getRawPosts(100);
+  const [posts, toStory] = await Promise.all([getRawPosts(100), storyNormalizer()]);
   return posts
     .filter(
       (p) =>
@@ -329,7 +346,7 @@ export async function getStoriesByAuthor(
         p.author_info?.slug === authorSlug
     )
     .slice(0, limit)
-    .map(normalizeStory);
+    .map(toStory);
 }
 
 export async function getAuthorStoryCounts(): Promise<
@@ -369,15 +386,18 @@ export async function searchStories(
     .filter((t) => t.length > 1);
   if (tokens.length === 0) return [];
 
-  const posts = await fetchWP<WPPost[]>(
-    `/posts?_fields=${POST_FIELDS}&per_page=50&search=${encodeURIComponent(q)}`
-  );
+  const [posts, toStory] = await Promise.all([
+    fetchWP<WPPost[]>(
+      `/posts?_fields=${POST_FIELDS}&per_page=50&search=${encodeURIComponent(q)}`
+    ),
+    storyNormalizer(),
+  ]);
   const now = Date.now();
   const DAY = 86400000;
 
   const scored = posts
     .map((post) => {
-      const story = normalizeStory(post);
+      const story = toStory(post);
       const title = story.title.toLowerCase();
       const excerpt = story.excerpt.toLowerCase();
       const body = story.body.toLowerCase();
@@ -653,12 +673,12 @@ async function searchBylinePosts(slug: string): Promise<WPPost[]> {
 export async function getAuthorByBylineSlug(
   slug: string
 ): Promise<{ author: Author; stories: Story[] } | null> {
-  const posts = await searchBylinePosts(slug);
+  const [posts, toStory] = await Promise.all([searchBylinePosts(slug), storyNormalizer()]);
   if (posts.length === 0) return null;
   const name = extractByline(posts[0].content.rendered) ?? slug;
   return {
     author: { id: 0, name, slug, bio: "", avatar: null, storyCount: posts.length },
-    stories: posts.map(normalizeStory),
+    stories: posts.map(toStory),
   };
 }
 
@@ -666,8 +686,11 @@ export async function getStoriesByByline(
   byline: string,
   limit = 20
 ): Promise<Story[]> {
-  const posts = await searchBylinePosts(toSlug(byline));
-  return posts.slice(0, limit).map(normalizeStory);
+  const [posts, toStory] = await Promise.all([
+    searchBylinePosts(toSlug(byline)),
+    storyNormalizer(),
+  ]);
+  return posts.slice(0, limit).map(toStory);
 }
 
 export async function getAuthorStoryCountsFromBylines(): Promise<

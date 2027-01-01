@@ -78,6 +78,8 @@ export interface Story {
   body: string;
   storyType: "news" | "feature" | "opinion" | "interview" | "press-release";
   category: string;
+  /** The label category's WordPress slug, for linking to /category/<slug>. */
+  categorySlug: string;
   categories: string[];
   author: string;
   authorId: number;

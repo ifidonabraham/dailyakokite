@@ -15,18 +15,6 @@ const STORY_TYPE_LABELS: Record<Story["storyType"], string> = {
   "press-release": "Press Release",
 };
 
-// NYT-style category slugs
-const CATEGORY_SLUGS: Record<string, string> = {
-  News: "news",
-  Feature: "feature",
-  Opinion: "opinion",
-  Interview: "interview",
-  "Press Release": "press-release",
-  General: "general",
-  Sport: "sport",
-  Entertainment: "entertainment",
-};
-
 const SITE_URL = "https://dailyakokite.vercel.app";
 
 export const revalidate = 300;
@@ -63,7 +51,7 @@ export default async function ArticlePage({
   if (!story) notFound();
 
   const storyTypeLabel = STORY_TYPE_LABELS[story.storyType] || "News";
-  const categorySlug = CATEGORY_SLUGS[story.category] || toSlug(story.category);
+  const categorySlug = story.categorySlug;
 
   const jsonLd = {
     "@context": "https://schema.org",
